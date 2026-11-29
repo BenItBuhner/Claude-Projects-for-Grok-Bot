@@ -51,9 +51,9 @@ def test_unknown_child_id_still_checks_the_sidebar(clock, monkeypatch):
     assert walked == [1]
 
 
-def test_deeplink_passes_display_and_binary_to_the_launcher(clock, monkeypatch):
+def test_deeplink_hands_the_link_to_the_running_app(clock, monkeypatch):
     seen = {}
-    class R: returncode = 0
-    monkeypatch.setattr(C.subprocess, 'run', lambda argv, **k: seen.update(k) or R())
+    monkeypatch.setattr(C.subprocess, 'run', lambda *a, **k: pytest.fail('deeplink started a process'))
+    monkeypatch.setattr(C.DIPC, 'hand_off', lambda link, cd, binary='claude-desktop', timeout=10.0: seen.update(link=link, cd=cd, binary=binary) or {'acked': True})
     C.deeplink('claude://code/new')
-    assert seen['env']['CLAUDE_PROJECTS_DISPLAY'] and seen['env']['CLAUDE_PROJECTS_CLAUDE_BINARY']
+    assert seen == {'link': 'claude://code/new', 'cd': C.CFG['claude_config_dir'], 'binary': C.CFG.get('claude_binary') or 'claude-desktop'}
