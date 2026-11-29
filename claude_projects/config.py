@@ -59,7 +59,8 @@ DEFAULTS = {
     'state_dir': str(_xdg('XDG_STATE_HOME', '.local/state') / APP),
     # the X display the Claude desktop app runs on (its own "viewport"; install.sh creates it with Xvfb)
     'display': ':99',
-    # command that opens a claude:// deep link in the running app (single-instance hand-off)
+    # command that starts the Claude desktop app (the desktop service runs it). Deep links never use it: they go to the
+    # running app's single-instance socket (desktop_ipc), so claude-projects never starts a second app
     'launcher': str(REPO_DIR / 'bin' / 'claude-desktop-launch'),
     # Claude desktop app binary (official Linux build installs /usr/bin/claude-desktop)
     'claude_binary': 'claude-desktop',

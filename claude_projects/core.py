@@ -23,11 +23,10 @@ from claude_projects.config import CFG, tool as _cfg_tool
 from typing import Any
 from claude_projects.origin import add_origin, strip_origin, is_bot_sent, origin_header, origin_body, ORIGIN_PREFIX
 from claude_projects.ids import is_job_id
-from claude_projects import staging as staging_mod, permissions as PERM, attention as ATT
+from claude_projects import staging as staging_mod, permissions as PERM, attention as ATT, desktop_ipc as DIPC
 STAGE = staging_mod.from_config(CFG)
 ROOT = pathlib.Path(CFG['state_dir']); CACHE = ROOT/'cache'; LOGD = ROOT/'logs'
 LOCKP = pathlib.Path(CFG['ui_lock_file'])
-LAUNCH = CFG['launcher']
 XDO = _cfg_tool(CFG, 'xdotool'); EXTRA_LIB = CFG.get('extra_lib_path') or ''
 IDB_PY = CFG['idb_python']
 OPERATOR = CFG.get('operator_name') or 'the user'; HOST_LABEL = CFG.get('host_label') or 'the Claude Code host'
@@ -1018,12 +1017,83 @@ def real_click(e, what=''):
         if x >= 0 and y >= 0 and w < 2000 and h < 400:
             _click_xy(x + w / 2, y + h / 2); log(f'real click {nm(e)!r} at {x + w / 2:.0f},{y + h / 2:.0f} {what}'); return 'click'
     act(e, what); return 'action'
+class DesktopUnreachable(AppError):
+    """The running Claude desktop app has no live single-instance socket, so a deep link cannot reach it. Nothing was started."""
+def desktop_state():
+    """Read-only: can a deep link reach the running app? (see desktop_ipc.singleton_state)"""
+    return DIPC.singleton_state(CFG['claude_config_dir'], CFG.get('claude_binary') or 'claude-desktop')
+def desktop_reach():
+    """Read-only: how claude-projects reaches the running app. via='socket' (deep links over its single-instance socket),
+    'ui' (the socket is gone; links open through the app's own buttons) or None (not reachable: never start one)."""
+    st = desktop_state()
+    if st['ok']: return dict(st, via='socket')
+    if not st['main_pids']: return dict(st, via=None)
+    try: d, _ = main_doc()
+    except Exception: d = None
+    if d is None: return dict(st, via=None, reason=f'{st["reason"]}; the app window is not reachable either')
+    return dict(st, ok=True, via='ui', reason=f'{st["reason"]}; links open through the app UI')
 def deeplink(link):
+    """Open a claude:// link in the app that is already running. Never starts a Claude desktop process: a second process
+    would connect as the same device, replay the device registry and could register the computer with the account again.
+    First choice is the running app's single-instance socket (desktop_ipc). When that socket is gone, the same target is
+    opened by pressing the app's own buttons and links (ui_open_link). Raises DesktopUnreachable when neither works."""
     if not link.startswith('claude://'): raise ValueError(link)
-    # the launcher reads the config file through python twice unless these are set; pass them so a deep link costs one exec
-    env = dict(os.environ, CLAUDE_PROJECTS_DISPLAY=str(CFG.get('display') or os.environ.get('DISPLAY') or ':99'), CLAUDE_PROJECTS_CLAUDE_BINARY=str(CFG.get('claude_binary') or 'claude-desktop'))
-    r = subprocess.run([str(LAUNCH), link], capture_output=True, text=True, timeout=90, env=env); log(f'deeplink {link} rc={r.returncode}')
+    try:
+        DIPC.hand_off(link, CFG['claude_config_dir'], CFG.get('claude_binary') or 'claude-desktop')
+    except DIPC.DesktopUnreachable as ex:
+        log(f'deeplink {link}: the running app has no usable single-instance socket ({ex}); opening it through the UI, no process started')
+        try: ui_open_link(link)
+        except (DesktopUnreachable, NotFound): raise
+        except ClaudeProjectsError as ex2:
+            raise DesktopUnreachable(f'cannot open {link} in the running Claude desktop app: {ex}; the UI fallback failed: {ex2}') from None
+        _mark('deeplink'); return
+    log(f'deeplink {link} handed to the running app')
     _mark('deeplink')
+def _find_link(pred, root=None):
+    """First link in the app window whose URI satisfies pred(uri)."""
+    for e in walk(root or main_doc()[0], 30000):
+        if role(e) != 'link': continue
+        try: h = e.get_hyperlink(); u = (h.get_uri(0) if h else '') or ''
+        except Exception: u = ''
+        if u and pred(u): return e
+    return None
+def _sidebar_button(name):
+    d, _ = main_doc(); b = find(d, 'push button', name)
+    if not b:
+        sb = find(d, 'push button', 'Show sidebar')
+        if sb: act(sb); time.sleep(1.5)
+        b = find(main_doc()[0], 'push button', name)
+    return b
+def ui_open_link(link):
+    """Open what a claude:// link names by pressing the app's own controls (no deep link, no new process):
+    claude://code/new -> the sidebar's New button; claude://code/project/<chan>[?thread=<id>] -> the Projects view's link
+    to the project, then the thread's link (Threads panel) for a child thread."""
+    import urllib.parse
+    u = urllib.parse.urlsplit(link)
+    if u.netloc == 'code' and u.path.rstrip('/') == '/new':
+        b = _sidebar_button('New')
+        if not b: raise DesktopUnreachable('the app\'s New button was not found')
+        act(b); log('ui_open_link: pressed New'); return
+    m = re.fullmatch(r'/project/([\w]+)/?', u.path) if u.netloc == 'code' else None
+    if not m: raise DesktopUnreachable(f'no UI path for {link}')
+    chan = m.group(1); thread = (urllib.parse.parse_qs(u.query).get('thread') or [None])[0]
+    on_project = lambda r: (r or '').partition('?')[0].rstrip('/') == f'/epitaxy/project/{chan}'
+    if not on_project(route()):
+        op_projects_nav()
+        e = _find_link(lambda x: urllib.parse.urlsplit(x).path.rstrip('/') == f'/epitaxy/project/{chan}')
+        if not e: raise DesktopUnreachable(f'project {chan} has no link in the Projects view')
+        act(e); wait_route(lambda r: on_project(r), 15)
+        if not on_project(route()): raise DesktopUnreachable(f'the Projects view link did not open {chan} (route {route()!r})')
+        log(f'ui_open_link: opened {chan} from the Projects view')
+    if not thread: return
+    if f'thread={thread}' in (route() or ''): return
+    if thread.startswith(('cse_', 'session_')) and is_primary_route(route(), chan): return
+    want = lambda x: f'/epitaxy/project/{chan}' in x and f'thread={thread}' in x
+    e = _find_link(want)
+    if not e and ensure_threads_panel(True):
+        time.sleep(1); e = _find_link(want)
+    if not e: raise NotFound(f'thread {thread!r} has no link in project {chan} (opened without a deep link); no fallback to primary')
+    act(e); log(f'ui_open_link: opened thread {thread} of {chan}')
 def wait_route(pred, secs=25):
     t0 = time.time()
     while time.time() - t0 < secs:
@@ -5344,12 +5414,37 @@ def _op_attention_impl(projects=None, refresh=False, max_reads=2, budget_s=40.0,
             'note': ('Check every listed thread, not just the primary. For an approval ask relay requested_line to the user exactly; '
                      'post it for them only under an explicit standing approval covering that exact action, otherwise ask. '
                      'Never invent the user\'s words. ask_stale=true: read that thread before relaying.')}
+REFRESH_LOCK = ROOT/'refresh.lock'
+@contextlib.contextmanager
+def _refresh_lock():
+    """Non-blocking: yields True when this process holds the refresh lock, False when another refresh runs."""
+    f = open(REFRESH_LOCK, 'a+')
+    try:
+        try: fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError: yield False; return
+        try:
+            f.seek(0); f.truncate(); f.write(f'{os.getpid()} {now().isoformat()}\n'); f.flush()
+        except OSError: pass
+        try: yield True
+        finally: fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+    finally: f.close()
 def op_refresh(projects=None, background=False, max_projects=3, force=False):
+    """One refresh at a time (non-blocking lock: a second one skips), and only through the running app: when it cannot be
+    reached (desktop_reach), the refresh skips and logs instead of starting anything."""
     global _BULK_CTX
-    prev = _BULK_CTX; _BULK_CTX = True
-    try: return _op_refresh_impl(projects=projects, background=background, max_projects=max_projects, force=force)
-    except Preempted as ex: log(f'refresh preempted: {ex}'); return {'preempted': str(ex), 'note': 'stopped to let a waiting op use the app; the next refresh picks up'}
-    finally: _BULK_CTX = prev
+    with _refresh_lock() as mine:
+        if not mine:
+            log('refresh skipped: another refresh is running'); return {'skipped': 'another refresh is running'}
+        st = desktop_reach()
+        if not st['ok']:
+            log(f'refresh skipped: the running Claude desktop app is not reachable ({st["reason"]}); nothing was started')
+            return {'skipped': f'the running Claude desktop app is not reachable: {st["reason"]}', 'desktop': st}
+        log(f'refresh: reaching the running app via {st["via"]}')
+        prev = _BULK_CTX; _BULK_CTX = True
+        try: return _op_refresh_impl(projects=projects, background=background, max_projects=max_projects, force=force)
+        except DesktopUnreachable as ex: log(f'refresh stopped: {ex}'); return {'skipped': str(ex)}
+        except Preempted as ex: log(f'refresh preempted: {ex}'); return {'preempted': str(ex), 'note': 'stopped to let a waiting op use the app; the next refresh picks up'}
+        finally: _BULK_CTX = prev
 def _op_refresh_impl(projects=None, background=False, max_projects=3, force=False):
     """Refresh the project list (opens Projects view) and re-read the primary thread of changed / named projects."""
     if background:

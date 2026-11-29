@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.0.10 (2026-11-29)
+
+### Never start a second Claude desktop app
+- A deep link no longer runs the launcher. claude-projects writes the link to the running app's own single-instance
+  socket (the message Electron's second instance would send) and waits for its ACK (`claude_projects/desktop_ipc.py`).
+  The old hand-off started a Claude desktop process per link. Once the running app's socket was gone (a /tmp cleaner
+  removed its directory, or a stray instance took the lock), every link started a second full app: it connected as
+  the same device ("device_id held by a live connection", "enclave key unavailable"), replayed the device registry,
+  could register the computer with the account again, and hung until the 90 s timeout.
+- When the running app has no usable socket (lock held by another process, socket gone, cookie mismatch, no ACK), the
+  link is opened by pressing the app's own controls instead (`ui_open_link`): the sidebar's New button for
+  `claude://code/new`, the Projects view's link for a project, and the Threads panel's link for a child thread. When
+  that fails too, or the app is not running, the call fails with `DesktopUnreachable` and nothing is started.
+  Restarting the desktop service gives the app a new socket.
+- `refresh` runs one at a time (non-blocking lock `<state_dir>/refresh.lock`; a second run skips) and checks the app
+  first (`desktop_reach`: socket, UI, or unreachable): when it cannot reach the running app, the refresh skips and logs
+  instead of opening anything.
+- Keep the app's `/tmp/scoped_dir*` directory out of any /tmp cleaner: it holds the single-instance socket.
+
 ## 1.0.9 (2026-11-18)
 
 ### Card presses report what really happened
