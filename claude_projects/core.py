@@ -861,7 +861,7 @@ def idb_snapshot(max_age=0.0):
         t = CACHE/'idb.json.tmp'; t.write_text(json.dumps(d, ensure_ascii=False)); t.replace(CACHE/'idb.json')
         return d
 def project_rows(snap, include_archived=False):
-    rows = []
+    rows = []; pins = read_pins(); by_id = pins.get('by_id') or {}; by_name = pins.get('by_name') or {}
     for c in snap.get('channels') or []:
         if not c.get('id', '').startswith('chan_'): continue
         archived = bool(c.get('archived_at')); disabled = bool(c.get('disabled_at'))
@@ -871,7 +871,7 @@ def project_rows(snap, include_archived=False):
                      'last_activity': c.get('last_message_at'), 'last_activity_local': ct(c.get('last_message_at')),
                      'status': 'archived' if archived else 'disabled' if disabled else ('unread' if c.get('has_unread') else 'active'),
                      'has_unread': bool(c.get('has_unread')), 'created_at': c.get('created_at'), 'visibility': c.get('visibility'),
-                     'icon': c.get('icon'), 'color': c.get('color'),
+                     'icon': c.get('icon'), 'color': c.get('color'), 'pinned': by_id.get(c['id'], by_name.get(c.get('name'))),
                      'threads_waiting_on_you': (cache or {}).get('threads_waiting'), 'last_read_local': ct((cache or {}).get('read_at'))})
     rows.sort(key=lambda r: r['last_activity'] or '', reverse=True); return rows
 def resolve_project(q, snap=None):
@@ -3556,10 +3556,13 @@ def op_projects(refresh=False, include_archived=False, force=False, stay=False):
                     b = find(main_doc()[0], 'push button', pred=lambda e: nm(e) in ('Projects Beta', 'Projects'))
                     if b: act(b)
                 wait_route(lambda u: (u or '').startswith('/epitaxy/projects/browse'), 15); time.sleep(5)
+                try: _save_pins(_pin_rows())
+                except Exception as ex: log(f'pins read: {ex}')
             finally:
                 if not stay: go_home()
-    snap = idb_snapshot(); rows = project_rows(snap, include_archived)
+    snap = idb_snapshot(); rows = project_rows(snap, include_archived); pins = read_pins()
     return {'projects': rows, 'count': len(rows), 'list_fetched_by_app_at': snap.get('channels_updated'), 'list_fetched_by_app_local': ct(snap.get('channels_updated')),
+            'pinned_read_local': ct(pins.get('read_at')) if pins.get('read_at') else None,
             'previous_fetch_local': ct(before) if refresh else None, 'source': 'app cache (IndexedDB copy)' + (' after opening the Projects view' if refresh else '')}
 _LAST_SNAP: dict[str, Any] = {}
 def reusable_messages(cached):
@@ -4726,36 +4729,120 @@ def _attach_repo_in_dialog(repo):
         if find(main_doc()[0], 'push button', pred=lambda e: nm(e).casefold() == f'remove {want}'): return nm(hit)
         time.sleep(.5)
     raise AppError(f'repository {repo!r} chip did not appear after selecting it')
-def _pin_toggle(name):
-    """On the Projects browse page: the Pin/Unpin toggle that follows 'More options for <name>' in the row."""
-    d, _ = main_doc(); seen = False
+_PIN_NAME = re.compile(r'^(Pin|Unpin) project(?:, (.+))?$')
+PINS_FILE = CACHE/'pins.json'
+def _pin_rows(d=None):
+    """Projects browse page -> {name: {'id', 'toggle', 'pinned', 'menu', 'section'}}, one entry per project row.
+    The row's pin toggle is named 'Pin project, <name>' and is PRESSED while pinned (app as of 2026-11-29; it follows the
+    'More options for <name>' button). Older builds named it 'Pin project' / 'Unpin project' with no project name. Rows
+    sit under the 'Pinned' / 'Other projects' headings, which give the state when a row has no toggle. Read-only."""
+    d = d or main_doc()[0]; rows = {}; cur = None; section = None; chan = None
+    def row(n):
+        return rows.setdefault(n, {'id': None, 'toggle': None, 'pinned': None, 'menu': None, 'section': section})
     for e in walk(d, 40000):
         r = role(e); n = nm(e)
+        if r == 'heading': section = n; continue
+        if r == 'link':
+            try: h = e.get_hyperlink(); u = (h.get_uri(0) if h else '') or ''
+            except Exception: u = ''
+            m = re.search(r'/epitaxy/project/(chan_\w+)/?$', u)
+            if m: chan = m.group(1)
+            continue
         if r == 'push button' and n.startswith('More options for '):
-            if seen: return None
-            seen = norm(n[len('More options for '):]).casefold() == norm(name).casefold()
-        elif seen and r == 'toggle button' and n in ('Pin project', 'Unpin project'):
-            return e
-    return None
+            cur = n[len('More options for '):]; x = row(cur); x['menu'] = e; x['id'] = x['id'] or chan; chan = None; continue
+        if r == 'toggle button':
+            m = _PIN_NAME.match(n)
+            if not m or not (m.group(2) or cur): continue
+            x = row(m.group(2) or cur); x['toggle'] = e
+            x['pinned'] = bool(has_state(e, 'PRESSED') or has_state(e, 'CHECKED') or m.group(1) == 'Unpin')
+    for x in rows.values():
+        if x['pinned'] is None and x['section'] in ('Pinned', 'Other projects'): x['pinned'] = x['section'] == 'Pinned'
+    return rows
+def _pin_row(name, rows=None):
+    rows = _pin_rows() if rows is None else rows; k = norm(name).casefold()
+    return next((x for n, x in rows.items() if norm(n).casefold() == k), None)
+def _save_pins(rows):
+    """Remember each row's pin state (the app's project cache has no pinned field) for claude_projects_list."""
+    by_id = {x['id']: x['pinned'] for x in rows.values() if x['id'] and x['pinned'] is not None}
+    by_name = {n: x['pinned'] for n, x in rows.items() if x['pinned'] is not None}
+    if not by_name: return None
+    data = {'read_at': now().isoformat(), 'by_id': by_id, 'by_name': by_name}
+    try: PINS_FILE.write_text(json.dumps(data, ensure_ascii=False))
+    except OSError as ex: log(f'pins cache: {ex}')
+    return data
+def read_pins():
+    try: return json.loads(PINS_FILE.read_text())
+    except (OSError, ValueError): return {}
+def _scroll_into_view(e):
+    """Best effort: ask the app to scroll the element on screen (AT-SPI Component.scroll_to)."""
+    try:
+        c = e.get_component_iface()
+        if c: return bool(c.scroll_to(A().ScrollType.ANYWHERE))
+    except Exception: pass
+    return False
+def _hover(e):
+    """Best effort: move the pointer over the element so hover-revealed row controls show."""
+    ext = _extents(e)
+    if not ext: return False
+    x, y, w, h = ext
+    if x < 0 or y < 0 or w > 2000 or h > 400: return False
+    xdo('mousemove', '--sync', str(int(x + w / 2)), str(int(y + h / 2))); time.sleep(.4); return True
+def _wait_pin(name, want, secs=8):
+    t0 = time.time(); x = None
+    while time.time() - t0 < secs:
+        x = _pin_row(name)
+        if x and x['pinned'] == want: return x
+        time.sleep(.8)
+    return x
+def _pin_by_menu(name, want):
+    """The row's 'More options' menu has a 'Pin' / 'Unpin' item. Presses only that item (never Archive/Delete)."""
+    x = _pin_row(name)
+    if not x or not x['menu']: return False
+    _scroll_into_view(x['menu']); _hover(x['menu']); act(x['menu'], 'row menu'); time.sleep(1.2)
+    item = 'Pin' if want else 'Unpin'
+    d, _ = main_doc()
+    mi = next((e for e in walk(d, 30000) if role(e) == 'menu item' and nm(e) == item), None)
+    if not mi:
+        xdo('key', 'Escape'); time.sleep(.6); return False
+    act(mi, f'menu {item}'); time.sleep(1.5)
+    if any(role(e) == 'menu' for e in walk(main_doc()[0], 30000)): xdo('key', 'Escape'); time.sleep(.6)
+    return True
+_LAST_PIN: dict[str, Any] = {}
 def _set_pin(name, pinned=True):
-    """Assumes the lock is held. Returns (pinned_now, changed)."""
-    op_projects_nav()
-    t0 = time.time(); tg = None
+    """Assumes the lock is held. Returns (pinned_now, changed). Finds the row (waits for the page), scrolls it into view
+    and hovers it, presses the row toggle (accessibility action, then a real click), then falls back to the row menu's
+    Pin/Unpin item; every press is verified by reading the row back. Other rows are never touched."""
+    op_projects_nav(); want = bool(pinned); _LAST_PIN.clear()
+    t0 = time.time(); x = None
     while time.time() - t0 < 20:
-        tg = _pin_toggle(name)
-        if tg: break
+        x = _pin_row(name)
+        if x and (x['toggle'] is not None or x['menu'] is not None): break
         time.sleep(1.5)
-    if not tg: raise AppError(f'pin toggle for {name!r} not found on the Projects page')
-    is_pinned = nm(tg) == 'Unpin project' or has_state(tg, 'PRESSED')
-    if is_pinned == bool(pinned): return is_pinned, False
-    act(tg, 'pin toggle'); time.sleep(2)
-    t0 = time.time()
-    while time.time() - t0 < 10:
-        tg = _pin_toggle(name)
-        if tg and (nm(tg) == 'Unpin project') == bool(pinned): return bool(pinned), True
-        time.sleep(1)
-    tg = _pin_toggle(name)
-    return (nm(tg) == 'Unpin project') if tg else None, True
+    if not x or (x['toggle'] is None and x['menu'] is None):
+        n = len(_pin_rows())
+        raise AppError(f'project {name!r} has no row on the Projects page ({n} rows shown)')
+    _LAST_PIN['before'] = x['pinned']
+    if x['pinned'] == want:
+        _save_pins(_pin_rows()); _LAST_PIN['method'] = 'none'; return want, False
+    steps = []
+    if x['toggle'] is not None:
+        steps += [('toggle', lambda: act(_pin_row(name)['toggle'], 'pin toggle')),
+                  ('toggle_click', lambda: real_click(_pin_row(name)['toggle'], 'pin toggle'))]
+    steps.append(('menu', lambda: _pin_by_menu(name, want)))
+    for how, press in steps:
+        cur = _pin_row(name)
+        if cur and cur['pinned'] == want: break
+        el = cur and (cur['toggle'] if how.startswith('toggle') else cur['menu'])
+        if el is not None: _scroll_into_view(el); _hover(el)
+        try: press()
+        except Exception as ex: log(f'pin {name!r} via {how}: {ex}'); continue
+        got = _wait_pin(name, want)
+        log(f'pin {name!r} -> {want} via {how}: now {got and got["pinned"]}')
+        if got and got['pinned'] == want:
+            _LAST_PIN['method'] = how; _save_pins(_pin_rows()); return want, True
+    x = _pin_row(name); _save_pins(_pin_rows())
+    _LAST_PIN['method'] = 'failed'
+    return (x['pinned'] if x else None), True
 def _wait_primary(chan, secs=60):
     """Poll the app's project list cache until the new project's primary (overview) thread id appears. Never invents ids."""
     t0 = time.time(); row = None
@@ -4865,13 +4952,18 @@ def op_create_project(name, description=None, repo=None, pin=True, force=False, 
         finally:
             if not stay: go_home()
 def op_project_pin(project, pinned=True, force=False, stay=False, shot=None):
-    """Pin or unpin a project with its row toggle on the Projects page (reversible; no usage)."""
+    """Pin or unpin a project on the Projects page (row toggle, else the row menu's Pin/Unpin; reversible; no usage).
+    The state is read back; AppError when it did not change."""
     p = resolve_project(project)
     with ui_lock(f'pin {p["name"]} {pinned}', force):
         try:
             now_, changed = _set_pin(p['name'], bool(pinned))
             if shot: screenshot(shot)
-            return {'project': p['name'], 'project_id': p['id'], 'pinned': now_, 'changed': changed}
+            out = {'project': p['name'], 'project_id': p['id'], 'pinned': now_, 'changed': changed,
+                   'pinned_before': _LAST_PIN.get('before'), 'method': _LAST_PIN.get('method')}
+            if now_ != bool(pinned):
+                raise AppError(f'pin state of {p["name"]!r} is still {now_!r} after trying the row toggle and the row menu')
+            return out
         finally:
             if not stay: go_home()
 def op_projects_nav():

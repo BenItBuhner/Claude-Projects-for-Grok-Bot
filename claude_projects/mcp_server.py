@@ -160,7 +160,8 @@ def with_images(res):
 @mcp.tool()
 async def claude_projects_list(refresh: bool = False, include_archived: bool = False) -> dict:
     """List the user's Claude Code Projects: name, project id (chan_...), primary thread id (cse_...), last activity (UTC + local),
-    status (active / unread / archived), unread flag. Fast (no UI) unless refresh=true, which opens the Projects view in the app first.
+    status (active / unread / archived), unread flag, pinned (true/false from the last Projects page read, null when never seen;
+    pinned_read_local says when). Fast (no UI) unless refresh=true, which opens the Projects view in the app first (and re-reads pins).
     Use the name or id as `project` in the other tools."""
     return await run(['projects'] + (['--refresh'] if refresh else []) + (['--all'] if include_archived else []), 180)
 
@@ -338,8 +339,9 @@ async def claude_project_create(name: str, repo: Optional[str] = None, pin: bool
 
 @mcp.tool()
 async def claude_project_pin(project: str, pinned: bool = True, force: bool = False) -> dict:
-    """Pin (pinned=true) or unpin a project with its toggle on the app's Projects page. Reversible; no usage.
-    project = name (fuzzy), chan_ id or cse_ id. Returns pinned (state read back) and changed."""
+    """Pin (pinned=true) or unpin a project on the app's Projects page: the row's pin toggle, else the row menu's Pin/Unpin item.
+    Reversible; no usage. project = name (fuzzy), chan_ id or cse_ id. Returns pinned (state read back), pinned_before,
+    changed and method (toggle, toggle_click, menu or none); an error when the state did not change."""
     return await run(flags(force) + ['project-pin', project] + ([] if pinned else ['--unpin']), 180)
 
 @mcp.tool()
