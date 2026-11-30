@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.1 (2026-11-30)
+
+### Session Archive skips no Project over an odd app record
+- The app sometimes stores a bare string or list where a Project's conversation tree normally has a section (pull
+  requests, sessions, the thread list). An export then reported that Project as an error and archived none of its
+  sessions in that run. Those sections are now read as empty, and the rest of the Project is archived as usual.
+
 ## 1.1.0 (2026-11-30)
 
 ### Session Archive: keep every session

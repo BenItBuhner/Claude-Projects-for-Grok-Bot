@@ -9,7 +9,7 @@ you, pick up results, and unblock threads stuck on a permission card. It runs on
 the real Claude app on an always-on computer of yours.
 
 An MCP server with 29 tools. Works with Grok Bot or any agent that speaks MCP and can run shell commands.
-Latest release: [v1.1.0](https://github.com/BenItBuhner/Claude-Projects-for-Grok-Bot/releases/latest).
+Latest release: [v1.1.1](https://github.com/BenItBuhner/Claude-Projects-for-Grok-Bot/releases/latest).
 
 ## Set it up
 

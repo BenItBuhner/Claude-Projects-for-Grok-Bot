@@ -659,21 +659,27 @@ def gather(scope=None, cfg=None, store=True):
 
 
 # ---------------------------------------------------------------- one Project -> project.json + session units
+def _part(tree, name):
+    """One section of an app conversation tree as a dict (the app sometimes stores a bare string or list there)."""
+    v = tree.get(name) if isinstance(tree, dict) else None
+    return v if isinstance(v, dict) else {}
+
+
 def project_units(src, prow, prev=None):
     """-> (project record, [session units]). A unit = {key, kind, title, ids, incoming messages, meta}; no writing.
     prev = this Project's project.json from earlier runs: the app keeps conversation trees for recently opened Projects
     only, so a thread, session or PR seen once stays in the archive even when today's sources no longer list it."""
-    chan = prow['id']; tree_rec = src.tree(chan) or {}; tree = tree_rec.get('tree') or {}
+    chan = prow['id']; tree_rec = src.tree(chan) or {}; tree = tree_rec.get('tree') if isinstance(tree_rec.get('tree'), dict) else {}
     prev = prev or {}
     channel = src.channel(chan) or {}
-    sess_list = [s for s in ((tree.get('sessions') or {}).get('sessions') or []) if isinstance(s, dict)]
+    sess_list = [s for s in (_part(tree, 'sessions').get('sessions') or []) if isinstance(s, dict)]
     sessions = {s.get('id'): session_meta(s) for s in sess_list if s.get('id')}
     for s in prev.get('sessions') or []:
         if isinstance(s, dict) and s.get('id') and s['id'] not in sessions: sessions[s['id']] = s
     for s in src.idb_sessions:   # the app's sessions list (flat rows) fills in sessions the tree lacks
         if s.get('id') and s['id'] not in sessions and (s.get('channel_id') == chan): sessions[s['id']] = session_meta(s)
-    rows = [r for r in ((tree.get('chat') or {}).get('rows') or []) if isinstance(r, dict)]
-    tl_rows = [r for r in ((tree.get('threadList') or {}).get('rows') or []) if isinstance(r, dict)]
+    rows = [r for r in (_part(tree, 'chat').get('rows') or []) if isinstance(r, dict)]
+    tl_rows = [r for r in (_part(tree, 'threadList').get('rows') or []) if isinstance(r, dict)]
     pc = src.cache(chan) or {}
     threads = {}
     for r in tl_rows + [r for r in rows if r.get('has_thread')]:
@@ -701,7 +707,7 @@ def project_units(src, prow, prev=None):
         t = threads.setdefault(tid, {'id': tid})
         for k, v in pt.items():
             if k not in ('archive_key', '_root') and v is not None and t.get(k) in (None, []): t[k] = v
-    bindings = (tree.get('sessions') or {}).get('bindings') or []
+    bindings = _part(tree, 'sessions').get('bindings') or []
     for b in bindings:
         if isinstance(b, list) and len(b) == 2:
             a, c = b
@@ -710,14 +716,14 @@ def project_units(src, prow, prev=None):
                 bs = threads[tid].setdefault('bound_sessions', []) or []
                 if not any(x.get('id') == sid for x in bs): bs.append({'id': sid}); threads[tid]['bound_sessions'] = bs
     primary_sid = prow.get('primary_thread_id') or channel.get('overview_session_id')
-    overview = (tree.get('sessions') or {}).get('overviewSessionId')
+    overview = _part(tree, 'sessions').get('overviewSessionId')
     proj = {'schema_version': SCHEMA_VERSION, 'id': chan, 'name': prow.get('name'), 'status': prow.get('status'), 'pinned': prow.get('pinned'),
             'created_at': norm_ts(prow.get('created_at') or channel.get('created_at')), 'last_activity_at': norm_ts(prow.get('last_activity')),
             'primary_session_id': primary_sid, 'overview_session_id': overview,
             'channel': {k: v for k, v in channel.items() if k not in ('caller_relations',)} if channel else prev.get('channel'),
             'app_store': {'present': bool(tree), 'fetched_at': tree_rec.get('fetched_at'), 'message_count': tree_rec.get('message_count'),
                           'timeline_rows': len(rows), 'thread_rows': len(tl_rows)},
-            'pull_requests': (tree.get('pullRequests') or {}).get('answer') or prev.get('pull_requests'),
+            'pull_requests': _part(tree, 'pullRequests').get('answer') or prev.get('pull_requests'),
             'threads': [], 'sessions': sorted(sessions.values(), key=lambda s: s.get('created_at') or '')}
     units = []
     # primary thread: timeline rows + cached primary read

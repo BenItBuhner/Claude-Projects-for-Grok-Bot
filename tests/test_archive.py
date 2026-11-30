@@ -318,3 +318,11 @@ def test_nothing_archived_is_forgotten_when_sources_shrink(env, tmp_path):
     assert idx2['totals']['messages'] == idx1['totals']['messages'] and idx2['totals']['tool_calls'] == idx1['totals']['tool_calls']
     assert ar.read_json(f'projects/doppler-demo--{CHAN}/project.json')['threads'][0]['id'] == THREAD
     assert AR.verify(env['root'])['ok']
+
+
+def test_odd_tree_sections_do_not_break_a_project(env):
+    src = env['make']()
+    tree = src.store['trees'][CHAN]['tree']
+    tree['pullRequests'] = 'loading'; tree['sessions'] = ['not', 'a', 'dict']; tree['threadList'] = None
+    r = AR.export(env['root'], live='none', src=src)
+    assert r['errors'] == [] and r['totals']['projects'] == 1
