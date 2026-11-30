@@ -37,6 +37,10 @@ Grok Bot ──MCP──▶ claude_projects/mcp_server.py ──▶ claude-proje
 | `claude_policy_propose` | Appends a proposed policy change to a user-owned file; never applied automatically |
 | `claude_app_status` | Health: route, dialogs, viewers, lock holder, sign-in |
 | `claude_setup` | Setup state and next step, read-only verify, Projects-beta check, tidy, viewport on/off ([skill Part A](../skill/SKILL.md)) |
+| `claude_archive_export` | Read-only. Saves every session the plugin can see into the private Session Archive (background job; [docs](archive.md)) |
+| `claude_archive_status` | The archive's location, totals and the running export's progress |
+| `claude_archive_list` | Archived Projects, or one Project's sessions with counts and coverage |
+| `claude_archive_read` | One archived session for a handoff: `HANDOFF.md`, state, recent messages; or a page of messages, the transcript, files, agent transcript |
 
 The CLI has the same commands: `./claude-projects --help`. `./claude-projects origin --message "hi"` previews the bracket without touching the app.
 
@@ -130,6 +134,7 @@ trimmed above `staging_max_mb`; a sweep runs at most hourly and never touches an
 - `environment_labels` / `environment_ids` (optional): map Claude Code's "Running on …" labels to names like "the workstation"
 - `staging_dir`, `staging_ttl_hours`, `staging_max_mb`, `attachments_dir`, `skill_path`
 - `state_dir`, `ui_lock_file`, `launcher`, `xdotool`, `xclip`, `idb_python`, `extra_lib_path`, `gi_typelib_path` for hosts with a custom layout
+- `archive_dir` (default `~/.local/share/claude-projects-mcp/archive`) and `agent_transcripts_dir` (default `~/.claude/projects`) for the [Session Archive](archive.md)
 - `legacy_field_aliases`: also emit older field names (`time_ct`, `path_on_home_lab`) for agents with an older skill
 
 ## What `install.sh` does

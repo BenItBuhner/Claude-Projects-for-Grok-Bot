@@ -17,6 +17,8 @@ EXPECTED = {
     'claude_setup',
     # 1.0.3: threads waiting on the user across Projects
     'claude_attention',
+    # Session Archive
+    'claude_archive_export', 'claude_archive_status', 'claude_archive_list', 'claude_archive_read',
 }
 
 

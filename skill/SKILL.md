@@ -174,7 +174,7 @@ If your tool discovery shows fewer tools than the server has, call them by name 
 - the services are running and start at boot, with linger on and no sleep expected (process mode: the supervisor runs);
 - `/healthz` answers (when the HTTP server is on) and the secret files are chmod 600;
 - `viewer_ports` is set;
-- 25 MCP tools load, and the skill's sha256 matches;
+- 29 MCP tools load, and the skill's sha256 matches;
 - the app is reachable and signed in, with no dialogs, no viewer and a free lock;
 - Projects access is there and the project list loads;
 - one Project's primary thread reads;
@@ -283,15 +283,36 @@ needs the user sits in the sidebar's **Waiting on you** group while the primary 
 | `claude_project_create`, `claude_project_pin`, `claude_project_env`, `claude_project_set_env`, `claude_project_add_repo`, `claude_project_remove_repo` | Project admin (visible changes) | yes |
 | `claude_app_status()` | page, dialogs, viewers, lock holder, idle | no |
 | `claude_setup(action, live, apply)` | setup state, verify, Projects-beta check, tidy, viewport (Part A) | only verify/check_beta/tidy |
+| `claude_archive_export(projects=None, live='gaps', max_live_reads=25, fetch_files=false, background=true)` | Session Archive: save every session (messages, threads, sessions with model/effort, files, local tool-call transcripts) to the private archive; read-only toward Claude; background job | only for gaps (bulk lane) |
+| `claude_archive_status()` | archive location, totals, the running export's phase and progress | no |
+| `claude_archive_list(project=None)` | archived Projects, or one Project's sessions (key, kind, counts, complete / gap) | no |
+| `claude_archive_read(project, session=None, part='handoff')` | one archived session: `HANDOFF.md`, `session.json`, newest messages; `part` = messages / transcript / files / agent | no |
 
 **Stale tool list.** Some MCP clients keep the tool list they saw when the connector was first added; Grok Bot's tool
 discovery (`GetDynamicTools`) can still show an older, shorter tool list with old descriptions even after the server
-was updated and the connector re-added. The server serves all 25 tools regardless: call any of them by name (in Grok Bot,
+was updated and the connector re-added. The server serves all 29 tools regardless: call any of them by name (in Grok Bot,
 `CallDynamicTool` on the connector's namespace) with the arguments in the table above. Tools that older connector lists often miss:
 `claude_thread_permissions`, `claude_thread_permission`, `claude_thread_forward`, `claude_staging`, `claude_skill_get`,
 `claude_policy_get`, `claude_policy_propose`, `claude_project_add_repo` and `claude_project_remove_repo` (1.0.0), and
-`claude_setup` (1.0.2), and `claude_attention` (1.0.3). A missing tool in
+`claude_setup` (1.0.2), `claude_attention` (1.0.3), and the four `claude_archive_*` tools (1.1.0). A missing tool in
 discovery is not a missing tool on the server; `claude_skill_get` returning this file proves the connection is current.
+
+## Session Archive
+
+`claude_archive_export` saves everything the plugin can see into a private archive on the app's host (default
+`~/.local/share/claude-projects-mcp/archive`, mode 0700): every Project's primary and child threads and standalone sessions,
+with full message text, the sessions behind each thread (model and effort as recorded), PRs, cards,
+files (bytes the plugin has), and full local Claude Code transcripts (tool calls, results, subagents) for sessions that
+ran on the host. Use it when the user asks to back up, archive, export or hand off sessions, or before they leave Claude.
+- It is **read-only toward Claude** and needs no extra approval: it never sends, presses, pins, creates or changes
+  anything. Live reads only fill gaps the offline sources leave, in the UI's bulk lane behind other bots, capped per run.
+  Mention that a live gap read marks threads as read in the app, like any read.
+- It runs as a background job: call `claude_archive_export()`, then poll `claude_archive_status()` (phase, progress).
+  Re-runs add only new data; an interrupted run resumes. `fetch_files=true` also opens attachments never fetched.
+- To hand a session to another agent: `claude_archive_list(project)` -> `claude_archive_read(project, session)` (the
+  `HANDOFF.md`, state, last ask, open items and newest messages), then `part='messages'` / `'transcript'` / `'agent'` pages.
+- The archive can hold anything the sessions held (file contents, tool output). Never upload it or paste it anywhere
+  without the user's say-so; give paths, not contents, when reporting.
 
 ## Reading and reporting
 

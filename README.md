@@ -8,8 +8,8 @@
 you, pick up results, and unblock threads stuck on a permission card. It runs on your own Claude subscription, through
 the real Claude app on an always-on computer of yours.
 
-An MCP server with 25 tools. Works with Grok Bot or any agent that speaks MCP and can run shell commands.
-Latest release: [v1.0.11](https://github.com/BenItBuhner/Claude-Projects-for-Grok-Bot/releases/latest).
+An MCP server with 29 tools. Works with Grok Bot or any agent that speaks MCP and can run shell commands.
+Latest release: [v1.1.0](https://github.com/BenItBuhner/Claude-Projects-for-Grok-Bot/releases/latest).
 
 ## Set it up
 
@@ -54,6 +54,8 @@ Later, just ask your agent to re-check, reconfigure, tidy up or move it. The ski
 - **Relay between Projects.** It forwards a message and its files from one thread to another, with a header saying
   where it came from.
 - **Your rules.** A plain-text policy says what it may send or approve on its own.
+- **Keep everything.** The Session Archive saves every session it can see (messages, threads, files, tool calls) to a
+  private folder on your computer, ready to hand to another agent or to keep if you ever leave Claude. Read-only toward Claude.
 
 Everything it types starts with `[sent by Grok Bot]`, so you and Claude can always tell its messages from yours.
 
@@ -73,7 +75,8 @@ Claude app update can break it. Sends spend your Claude usage. More in [Limits](
 - [Hosts](docs/hosts.md): Linux, Mac, Windows and the agent's box
 - [Manual install](docs/manual-install.md): the same setup by hand, configuration, connecting other MCP clients
 - [Updating a running install](docs/deploy.md): the busy check to run before restarting the server
-- [How it works](docs/how-it-works.md): architecture, ids, permission cards, files, transports, all 25 tools
+- [How it works](docs/how-it-works.md): architecture, ids, permission cards, files, transports, all 29 tools
+- [Session Archive](docs/archive.md): what is saved, the folder layout and schema, handing a session to another agent
 - [Agent skill and policy](skill/SKILL.md)
 - [The `[sent by Grok Bot]` tag](docs/origin-bracket.md) · [Limits](docs/limits.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
 
