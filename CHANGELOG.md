@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.11 (2026-11-29)
+
+### Pin and unpin work with the current Projects page
+- The app now names each row's pin toggle `Pin project, <name>` and marks it pressed while pinned; `claude_project_pin`
+  looked for a toggle named exactly `Pin project` / `Unpin project` and failed with "pin toggle ... not found". It now
+  reads both layouts, scrolls the row into view and hovers it, presses the toggle (accessibility action, then a real
+  click), and falls back to the row menu's Pin / Unpin item. Each press is read back; the answer has `pinned_before`
+  and `method`, and an error when the state did not change. Other rows are never touched.
+- `claude_projects_list` rows have `pinned` (true / false from the last Projects page read, null when never seen) and
+  the answer has `pinned_read_local`. The app's project cache has no pin field, so the pins are read from the page on
+  every list refresh (including the background refresh) and on every pin call.
+
 ## 1.0.10 (2026-11-29)
 
 ### Never start a second Claude desktop app
