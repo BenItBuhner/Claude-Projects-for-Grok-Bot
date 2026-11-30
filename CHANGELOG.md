@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.1.0 (2026-11-30)
+
+### Session Archive: keep every session
+- New `claude_archive_export`, `claude_archive_status`, `claude_archive_list` and `claude_archive_read` tools (29 tools
+  in all) and an `archive` CLI command. An export saves every Project's primary and child threads and standalone
+  sessions into a private folder (`~/.local/share/claude-projects-mcp/archive`, mode 0700): full message text, the
+  sessions behind each thread with model and effort, PRs and cards, files (content-addressed by sha256), and full local
+  Claude Code transcripts with tool calls and subagents. Each session gets `messages.jsonl`, `transcript.md`,
+  `HANDOFF.md` (what it is, current state, last ask, open items), `files.json` and `session.json`; `index.json` lists
+  them all, with a JSON Schema alongside.
+- It is read-only toward Claude. It reads the app's local conversation store, the plugin's cache and the host's Claude
+  Code transcripts first, and live-reads only the threads they leave gaps in, in the UI's bulk lane behind other
+  requests, throttled and capped per run. Re-runs add only new data, an interrupted run resumes, and one lock keeps
+  runs from overlapping. `archive verify` checks the schema, duplicates, counts and every file's hash.
+  Nothing archived is forgotten: the app keeps conversation trees only for recently opened Projects, so a later run
+  that sees less keeps every thread, title, session and tool call an earlier run saved.
+  See [docs/archive.md](docs/archive.md).
+
 ## 1.0.11 (2026-11-29)
 
 ### Pin and unpin work with the current Projects page

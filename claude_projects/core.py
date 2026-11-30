@@ -2235,6 +2235,11 @@ def jobs_running():
             st = job_read(dirp, key) or {}
             out.append({'kind': kind, 'job_id': key, 'state': st.get('state') or 'running', 'step': st.get('step'),
                         'started_at_local': ct(datetime.datetime.fromtimestamp(st['started_ts'], datetime.timezone.utc).isoformat()) if st.get('started_ts') else None})
+    try:
+        from claude_projects import archive as ARCHIVE
+        r = ARCHIVE.running()
+        if r: out.append({'kind': 'archive', 'job_id': None, 'state': 'running', 'step': None, 'started_at_local': ct(r.get('since')) if r.get('since') else None})
+    except Exception as ex: log(f'archive status not read: {ex!r}')
     return out
 def _use_systemd_scope():
     rd = os.environ.get('XDG_RUNTIME_DIR') or ''
@@ -5757,12 +5762,16 @@ def main(argv=None):
     s = sp.add_parser('staging', help='managed staging dir: info, or sweep (dry run unless --apply)'); s.add_argument('action', choices=['info', 'sweep']); s.add_argument('--older-than-hours', type=float); s.add_argument('--kind', action='append'); s.add_argument('--apply', action='store_true')
     s = sp.add_parser('skill', help='print the canonical skill with the effective policy'); s.add_argument('--policy-only', action='store_true')
     s = sp.add_parser('screenshot', help='screenshot the app display'); s.add_argument('file')
+    # Session Archive (claude_projects/archive.py): read-only capture of every session into a private on-disk archive
+    from claude_projects import archive as ARCHIVE
+    ARCHIVE.add_cli(sp)
     a = ap.parse_args(argv); F = dict(force=a.force)  # argv already hoisted
     import signal
     lim = int(os.environ.get('CLAUDE_PROJECTS_MAX_SECONDS', '0')) or ((getattr(a, 'timeout', 0) or 0) + 300 if a.cmd in ('send', 'wait') else 600)
     if a.cmd == 'send-job': lim = int(SEND_DEADLINE + SEND_RETRY_WINDOW + sum(SEND_REVERIFY_DELAYS) + 400)   # attempts, backoff, re-checks; the backstop
     if a.cmd == 'permission-job': lim = int(PERM_LOCK_WAIT + 180)
     if a.cmd == 'card-watch': lim = int(a.duration + 180)
+    if a.cmd == 'archive' and a.archive_cmd == 'export': lim = int(os.environ.get('CLAUDE_PROJECTS_ARCHIVE_MAX_S', '0')) or int(a.live_budget_min * 60 + 7200)
     def _alarm(*_): raise Interrupted(f'claude-projects watchdog: {a.cmd} exceeded {lim}s')
     def _term(*_): raise Interrupted('stopped by SIGTERM')    # finally blocks run: composer cleanup, lock release, go home
     signal.signal(signal.SIGALRM, _alarm); signal.alarm(lim); signal.signal(signal.SIGTERM, _term)
@@ -5845,6 +5854,9 @@ def main(argv=None):
         elif a.cmd == 'home':
             with ui_lock('home', a.force): res = {'home': go_home(), 'route': route()}
         elif a.cmd == 'screenshot': res = {'file': screenshot(a.file)}
+        elif a.cmd == 'archive':
+            res = ARCHIVE.run_cli(a)
+            if isinstance(res, dict) and res.get('error'): rc = int(res.get('code') or 1)
     except Interrupted as ex:
         out = {'error': 'Interrupted', 'message': str(ex), 'code': 6}
         if getattr(ex, 'cleanup', None): out['cleanup'] = ex.cleanup
@@ -5859,6 +5871,7 @@ def main(argv=None):
         print(json.dumps(out, ensure_ascii=False) if a.json else f'claude-projects: {ex}', file=sys.stdout if a.json else sys.stderr); log(f'{a.cmd} error {ex}'); return ex.code
     if CFG.get('legacy_field_aliases'): res = legacy_aliases(res)
     if a.json: print(json.dumps(res, ensure_ascii=False, default=str))
+    elif a.cmd == 'archive': print(json.dumps(res, ensure_ascii=False, indent=1, default=str))
     else: human(res)
     return rc
 if __name__ == '__main__': sys.exit(main())

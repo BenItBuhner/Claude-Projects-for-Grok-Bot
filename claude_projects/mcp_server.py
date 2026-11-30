@@ -59,7 +59,8 @@ mcp = FastMCP('claude-projects', instructions=(
     "Claude asks for things in CHILD threads too, not just the primary: check every thread. claude_attention lists every thread "
     "in 'Waiting on you' across Projects with its latest ask; for an approval ask (ask_kind='approval') relay requested_line to the "
     "user exactly, post it for them only under an explicit standing approval covering that exact action, otherwise ask; never "
-    "invent the user's words."), **kw)
+    "invent the user's words. claude_archive_export saves every session the plugin can see (messages, threads, files, "
+    "local tool-call transcripts) to a private on-disk archive, read-only toward Claude; claude_archive_read hands one off."), **kw)
 def _is_busy(res):
     if not isinstance(res, dict): return False
     if res.get('error') == 'Busy' or res.get('code') == 3 or res.get('exit_code') == 3: return True
@@ -500,6 +501,58 @@ async def claude_policy_propose(change: str, rationale: str = '', proposed_by: s
     Tell the user you proposed it. Returns proposal_id and the file path."""
     try: return POLICY.propose(change, rationale, proposed_by)
     except ValueError as ex: return {'error': 'ClaudeProjectsError', 'message': str(ex), 'code': 2}
+
+@mcp.tool()
+async def claude_archive_export(projects: Optional[list[str]] = None, live: str = 'gaps', max_live_reads: int = 25, history_pages: int = 30,
+                                fetch_files: bool = False, max_file_fetches: int = 20, agent_transcripts: bool = True,
+                                live_budget_min: float = 45, background: bool = True) -> dict:
+    """Session Archive: save everything the plugin can see in the user's Claude sessions to a private, versioned archive on
+    the app's host, so another agent can pick a session up later or it outlives the Claude subscription. Covers every
+    Project (primary thread + every child thread), standalone sessions: messages with role, author and
+    time, the thread list, the sessions behind each thread (model and effort, read-only), PRs, cards, attachments and
+    Claude's output files (bytes when the plugin has them), and full local Claude Code transcripts (every tool call and
+    result, subagents) for sessions that ran on the host. Strictly read-only toward Claude: nothing is sent, pressed or changed.
+    Offline sources first (the app's own conversation store, the plugin's cached reads, local transcripts); live='gaps'
+    (default) live-reads only threads they don't cover, in the UI's bulk lane behind other bots, throttled and capped by
+    max_live_reads / live_budget_min; live='none' never opens the app; 'all' re-reads every thread. fetch_files=true also
+    opens attachments the plugin never fetched (capped by max_file_fetches). projects = names / chan_ ids (default all).
+    Incremental and idempotent (re-runs add only new data), lock-protected (one export at a time) and resumable.
+    background=true (default) starts a job and answers at once: poll claude_archive_status."""
+    a = ['archive', 'export', '--live', live, '--max-live-reads', str(max_live_reads), '--history-pages', str(history_pages),
+         '--max-file-fetches', str(max_file_fetches), '--live-budget-min', str(live_budget_min)]
+    for p in projects or []: a += ['--project', p]
+    if fetch_files: a.append('--fetch-files')
+    if not agent_transcripts: a.append('--no-agent-transcripts')
+    if background: a.append('--background')
+    return await run(a, 120 if background else int(live_budget_min * 60 + 900), busy_budget=0)
+
+
+@mcp.tool()
+async def claude_archive_status() -> dict:
+    """Session Archive: where the archive is (private dir on the app's host), whether an export is running and its phase /
+    progress, archive totals (projects, sessions, messages, tool calls, files saved, bytes) and the last runs. No UI."""
+    return await run(['archive', 'status'], 60)
+
+
+@mcp.tool()
+async def claude_archive_list(project: Optional[str] = None) -> dict:
+    """Session Archive: archived Projects with session and message counts; with project (name, chan_ id or 'standalone')
+    that Project's sessions: key, kind (primary / thread / standalone), title, messages, tool calls,
+    files saved, last message, complete or the gap. No UI."""
+    return await run(['archive', 'list'] + (['--project', project] if project else []), 60)
+
+
+@mcp.tool()
+async def claude_archive_read(project: str, session: Optional[str] = None, part: str = 'handoff', offset: int = 0, limit: int = 50) -> dict:
+    """Session Archive: read one archived session to hand it off or continue it. project = name, chan_ id or 'standalone';
+    session = omit / 'primary', a cmsg_ thread id, a title or a key from claude_archive_list. part='handoff' (default):
+    session.json (ids, model/effort, state, coverage), HANDOFF.md (what it is, current state, last ask, open items) and the
+    newest `limit` messages; 'messages': a page of full messages (offset/limit, oldest first); 'transcript': the markdown
+    transcript in 60k-character pages; 'files': saved files with blob paths and sha256; 'agent': the local Claude Code
+    transcript with tool calls. No UI."""
+    return await run(['archive', 'read', project] + (['--session', session] if session else []) +
+                     ['--part', part, '--offset', str(offset), '--limit', str(limit)], 120)
+
 
 @mcp.tool()
 async def claude_app_status() -> dict:

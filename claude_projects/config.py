@@ -113,6 +113,11 @@ DEFAULTS = {
     'staging_sweep_interval_min': 60,
     # content-addressed store of attachments fetched from threads (default: <staging>/incoming)
     'attachments_dir': '',
+    # Session Archive (claude-projects archive export): a private data dir outside the checkout
+    # ('' = $XDG_DATA_HOME/claude-projects-mcp/archive, i.e. ~/.local/share/claude-projects-mcp/archive)
+    'archive_dir': '',
+    # Claude Code's local session transcripts on this host, added to the archive for sessions that ran here ('' = ~/.claude/projects)
+    'agent_transcripts_dir': '',
     # canonical agent skill; its POLICY section is the default policy (user override: <config dir>/policy.md)
     'skill_path': str(REPO_DIR / 'skill' / 'SKILL.md'),
     # also emit pre-1.0 field names (time_ct, path_on_home_lab, ...) next to the new ones, for older agent skills
@@ -133,6 +138,7 @@ ENV_KEYS = {
     'CLAUDE_PROJECTS_TOKEN_FILE': 'token_file', 'CLAUDE_PROJECTS_MCP_HOST': 'mcp_host', 'CLAUDE_PROJECTS_MCP_PORT': 'mcp_port',
     'CLAUDE_PROJECTS_ALLOWED_HOSTS': 'allowed_hosts', 'CLAUDE_PROJECTS_STAGING_DIR': 'staging_dir', 'CLAUDE_PROJECTS_STAGING_MAX_MB': 'staging_max_mb',
     'CLAUDE_PROJECTS_ATTACHMENTS_DIR': 'attachments_dir', 'CLAUDE_PROJECTS_SKILL_PATH': 'skill_path',
+    'CLAUDE_PROJECTS_ARCHIVE_DIR': 'archive_dir', 'CLAUDE_PROJECTS_AGENT_TRANSCRIPTS_DIR': 'agent_transcripts_dir',
 }
 _LIST_KEYS = {'viewer_ports', 'allowed_hosts'}
 
@@ -165,7 +171,7 @@ def load(path=None, environ=None):
             val = environ.get(old + env[len(ENV_PREFIX):])
         if val not in (None, ''):
             cfg[key] = _coerce(key, val)
-    for k in ('state_dir', 'launcher', 'claude_config_dir', 'token_file', 'ui_lock_file', 'staging_dir', 'attachments_dir', 'skill_path', 'xclip', 'xdotool', 'idb_python', 'extra_lib_path', 'gi_typelib_path'):
+    for k in ('state_dir', 'launcher', 'claude_config_dir', 'token_file', 'ui_lock_file', 'staging_dir', 'attachments_dir', 'archive_dir', 'agent_transcripts_dir', 'skill_path', 'xclip', 'xdotool', 'idb_python', 'extra_lib_path', 'gi_typelib_path'):
         if cfg.get(k): cfg[k] = os.path.expanduser(str(cfg[k]))
     if not cfg.get('ui_lock_file'):
         cfg['ui_lock_file'] = str(pathlib.Path(cfg['state_dir']) / 'ui.lock')
