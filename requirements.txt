@@ -1,10 +1,10 @@
 # Python deps for claude-projects + the MCP server. System packages (python3-gi, gir1.2-atspi-2.0) come from apt; the venv
 # is created with --system-site-packages so `gi` is importable.
-mcp==1.30.0
+mcp==2.3.0
 uvicorn==0.54.0
 pillow==13.0.0
 brotli==1.2.1
-pypdf==6.21.4
+pypdf==7.2.0
 zstd==1.5.7.2
 ccl_simplesnappy @ git+https://github.com/cclgroupltd/ccl_simplesnappy.git@3d085230baa8c46cf2090ebba29bf6e8eab31087
 # ccl_chromium_reader is in requirements-nodeps.txt: it declares an unpinned git dependency on ccl_simplesnappy, which
