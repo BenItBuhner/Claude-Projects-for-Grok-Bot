@@ -7,7 +7,8 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 OLD = re.compile(r'ccp|cpg', re.I)   # any spelling, any case (class names too)
 # the files allowed to name the old prefixes, each for migration only
 MIGRATION = {'CHANGELOG.md', 'install.sh', 'claude_projects/config.py', 'hosts/macos/setup.sh', 'hosts/macos/claude-projects',
-             'hosts/windows/setup.ps1', 'tests/test_layout.py'}
+             'hosts/windows/setup.ps1', 'tests/test_layout.py',
+             '.gitleaks.toml'}   # the shared secret-scanner config: its rules detect tokens in the old formats
 
 
 def tracked():
